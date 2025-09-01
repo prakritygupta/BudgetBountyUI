@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import api                 from "../../api/client";
 import { normalize, toBool } from "../../utils/data";
+import bus                 from "../../eventBus";
 
 /* ---------- embed styles once ---------- */
 const CrudPageStyles = () => (
@@ -56,7 +57,6 @@ export default function CrudPage({
   fieldDefs = [],
   listFields = null,          // optional subset of columns to show
 }) {
-  /* ---------- state ---------- */
   const empty = useMemo(() => {
     const e = {};
     fieldDefs.forEach((f) => (e[f.name] = ""));
@@ -69,12 +69,10 @@ export default function CrudPage({
   const [loading, setLoading] = useState(false);
   const [msg, setMsg]         = useState("");
 
-  /* filters + sorting */
   const [filters, setFilters] = useState({});
   const [sortKey, setSortKey] = useState(idKey);
   const [sortDir, setSortDir] = useState("desc");
 
-  /* ---------- data load ---------- */
   const load = async () => {
     setLoading(true);
     setMsg("");
@@ -95,7 +93,6 @@ export default function CrudPage({
     load();
   }, [path, empty]);
 
-  /* ---------- helpers ---------- */
   const onChange       = (k, v) => setForm((s) => ({ ...s, [k]: v }));
   const toNumberOrNull = (v) => (v === "" ? null : Number(v));
 
@@ -111,33 +108,58 @@ export default function CrudPage({
     return out;
   };
 
-  /* ---------- submit ---------- */
+  // Ensure we have a valid activityId: reuse latest for user or create one with a valid enum value
+  const ensureActivityId = async (userId) => {
+    try {
+      const listRes = await api.get(`/activities`); // base URL already includes /api
+      const all = Array.isArray(listRes.data) ? listRes.data : (listRes.data?.content || []);
+      const mine = all.filter(a => Number(a.userId) === Number(userId));
+      if (mine.length) {
+        const latest = mine.sort((a,b) => new Date(b.activityDate) - new Date(a.activityDate));
+        const id = latest?.activityId ?? latest?.id ?? null;
+        if (id != null) return id;
+      }
+    } catch { /* ignore and create */ }
+
+    const created = await api.post(`/activities`, {
+      userId,
+      activityType: 'PROMOTIONAL_EVENT',                  // use an enum your backend accepts
+      activityDate: new Date().toISOString().slice(0,19), // "yyyy-MM-dd'T'HH:mm:ss"
+    });
+    const id = created?.data?.activityId ?? created?.data?.id ?? null;
+    if (id == null) throw new Error('Activity creation did not return an id');
+    return id;
+  };
+
   const submit = async (e) => {
     e.preventDefault();
+// ---------- basic required-field validation (REPLACE this whole block) ----------
+  const errors = [];
+  fieldDefs.forEach((f) => {
+  // Consider a field "missing" only if it is empty string or null/undefined
+  const isMissing =
+    form[f.name] === "" || form[f.name] == null; // accepts false and 0 as present
 
-    // basic required-field validation
-    const errors = [];
-    fieldDefs.forEach((f) => {
-      if (f.required && (!form[f.name] && form[f.name] !== 0)) {
-        errors.push(`${f.label} is required`);
-      }
-    });
-    if (errors.length) {
-      setMsg(errors.join(", "));
-      return;
-    }
+  if (f.required && isMissing) {
+    errors.push(`${f.label} is required`);
+  }
+  });
+  if (errors.length) {
+  setMsg(errors.join(", "));
+  return;
+  }
 
-    // compute delta for users path only (frontend-only adjustment record)
-    const isUsers = path === "/users";
+   const isUsers = path === "/users";
     let delta = 0;
-    let userIdForTxn = null;
+    let targetUserId = null;
+
     if (isUsers) {
       if (editing != null) {
         const prev = rows.find(r => String(r[idKey]) === String(editing));
         const prevPts = Number(prev?.points ?? 0);
         const nextPts = Number(form.points ?? 0);
         delta = (isNaN(nextPts) ? 0 : nextPts) - (isNaN(prevPts) ? 0 : prevPts);
-        userIdForTxn = editing;
+        targetUserId = editing;
       } else {
         const initial = Number(form.points ?? 0);
         delta = isNaN(initial) ? 0 : initial;
@@ -148,61 +170,85 @@ export default function CrudPage({
       const body = coerceTypes(form);
 
       if (editing != null) {
+        // Update main record
         await api.put(`${path}/${editing}`, body);
         setMsg("Record updated successfully");
 
-        // synthetic transaction so Profile sees balance change without backend edits
-        if (isUsers && delta !== 0 && userIdForTxn != null) {
-          if (delta > 0) {
-            await api.post(`/rewards`, {
-              userId: userIdForTxn,
-              points: delta,
-              earnedAt: new Date().toISOString(),
-              source: "ADMIN_ADJUST"
-            }); // model adjustment as an earn [7]
-          } else {
-            await api.post(`/redemptions`, {
-              userId: userIdForTxn,
-              pointsSpent: -delta,
-              status: "SUCCESS",
-              redeemedAt: new Date().toISOString(),
-              source: "ADMIN_ADJUST"
-            }); // model deduction as a successful spend [7]
+        // Non-blocking synthetic adjustment
+        if (isUsers && delta !== 0 && targetUserId != null) {
+          try {
+            if (delta > 0) {
+              const activityId = await ensureActivityId(targetUserId);
+              const payload = {
+                userId: targetUserId,
+                points: delta,
+                earnedAt: new Date().toISOString().slice(0,19), // LocalDateTime-safe
+                source: "ADMIN_ADJUST"
+              };
+              payload.activityId = activityId; // include exactly one non-null key
+              await api.post(`/rewards`, payload);
+            } else {
+              await api.post(`/redemptions`, {
+                userId: targetUserId,
+                pointsSpent: -delta,
+                status: "SUCCESS",
+                redeemedAt: new Date().toISOString().slice(0,19),
+                source: "ADMIN_ADJUST"
+              });
+            }
+          } catch (adjErr) {
+            // Log only; do not block user UI with catalog/enum/one-of failures
+            console.warn("Adjustment failed (non-blocking):", adjErr);
           }
         }
 
-        bus.emit("userPointsUpdated", { userId: editing, at: Date.now() }); // cross-tab refetch [1][2]
+        // Always refresh list and notify
+        setForm(empty);
+        setEditing(null);
+        await load();
+        bus.emit("userPointsUpdated", { userId: editing, at: Date.now() });
 
       } else {
+        // Create main record
         const res = await api.post(path, body);
         setMsg("Record created successfully");
 
-        // for a new user, seed initial points via a synthetic earn
+        // New id resolution
         const newId = res?.data?.[idKey] ?? res?.data?.userId ?? res?.data?.id ?? null;
-        if (isUsers && newId != null && delta !== 0) {
-          if (delta > 0) {
-            await api.post(`/rewards`, {
-              userId: newId,
-              points: delta,
-              earnedAt: new Date().toISOString(),
-              source: "ADMIN_ADJUST"
-            }); // initial earn [7]
-          } else {
-            await api.post(`/redemptions`, {
-              userId: newId,
-              pointsSpent: -delta,
-              status: "SUCCESS",
-              redeemedAt: new Date().toISOString(),
-              source: "ADMIN_ADJUST"
-            }); // initial deduction [7]
-          }
-          bus.emit("userPointsUpdated", { userId: newId, at: Date.now() }); // cross-tab [1][2]
-        }
-      }
 
-      setForm(empty);
-      setEditing(null);
-      await load();
+        // Non-blocking synthetic adjustment
+        if (isUsers && newId != null && delta !== 0) {
+          try {
+            if (delta > 0) {
+              const activityId = await ensureActivityId(newId);
+              const payload = {
+                userId: newId,
+                points: delta,
+                earnedAt: new Date().toISOString().slice(0,19),
+                source: "ADMIN_ADJUST"
+              };
+              payload.activityId = activityId; // include exactly one non-null key
+              await api.post(`/rewards`, payload);
+            } else {
+              await api.post(`/redemptions`, {
+                userId: newId,
+                pointsSpent: -delta,
+                status: "SUCCESS",
+                redeemedAt: new Date().toISOString().slice(0,19),
+                source: "ADMIN_ADJUST"
+              });
+            }
+          } catch (adjErr) {
+            console.warn("Adjustment failed (non-blocking):", adjErr);
+          }
+          bus.emit("userPointsUpdated", { userId: newId, at: Date.now() });
+        }
+
+        // Always refresh list and clear form
+        setForm(empty);
+        setEditing(null);
+        await load();
+      }
     } catch (err) {
       setMsg(err?.response?.data?.message || err.message || "Operation failed");
     }
@@ -227,7 +273,6 @@ export default function CrudPage({
     }
   };
 
-  /* ---------- derived ---------- */
   const allKeys = useMemo(() => {
     const base = new Set(fieldDefs.map((f) => f.name));
     rows.forEach((r) => Object.keys(r ?? {}).forEach((k) => base.add(k)));
@@ -253,7 +298,6 @@ export default function CrudPage({
     return out;
   }, [rows, filters, sortKey, sortDir]);
 
-  /* ---------- input renderer ---------- */
   const renderFieldInput = (field, value, onChangeFn, isFilter = false) => {
     switch (field.type) {
       case "boolean":
@@ -294,7 +338,6 @@ export default function CrudPage({
     }
   };
 
-  /* ---------- render ---------- */
   return (
     <div className="main-body">
       <CrudPageStyles />
