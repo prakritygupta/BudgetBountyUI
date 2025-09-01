@@ -1,0 +1,157 @@
+/* --- Balance Card / Hero Section --- */
+.redeem-hero {
+  background-color: var(--purple-main);
+  padding: 2rem 1rem;
+  margin-bottom: 2rem;
+  width: 100vw;
+  position: relative;
+  left: 50%;
+  right: 50%;
+  margin-left: -50vw;
+  margin-right: -50vw;
+  margin-top: -20px; /* Adjust if needed to close gap with navbar */
+}
+
+.balance-card {
+  max-width: 450px;
+  margin: 0 auto;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  padding: 1.5rem 2rem;
+  text-align: center;
+  color: white;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.balance-label {
+  font-size: 1rem;
+  opacity: 0.8;
+}
+
+.balance-amount {
+  font-size: 3rem;
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 0.5rem 0;
+}
+
+.balance-amount .unit {
+  font-size: 1.5rem;
+  font-weight: 400;
+  margin-left: 0.5rem;
+  opacity: 0.8;
+}
+
+.mini-stats {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.chip {
+  background: rgba(0, 0, 0, 0.2);
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.chip.positive { color: #a7f3d0; }
+.chip.negative { color: #fecaca; }
+
+
+/* --- Main Page Content --- */
+.redeem-page h2 {
+  text-align: center;
+  color: var(--purple-main);
+  margin-bottom: 0.5rem;
+}
+
+.redeem-page .intro-text {
+  text-align: center;
+  margin-bottom: 2.5rem;
+  font-size: 1.125rem;
+  color: var(--text-secondary);
+}
+
+.rewards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 20px;
+}
+
+.reward-card {
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  border: 1px solid var(--border-color);
+  padding: 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  position: relative; /* Needed for the tag positioning */
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  overflow: hidden; /* Keeps the tag neat */
+}
+
+.reward-card:not(.disabled):not(.expired):hover {
+  transform: translateY(-5px);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.12);
+}
+
+.reward-card h3 { margin: 1.5rem 0 0.5rem 0; color: var(--purple-main); }
+.reward-card p { font-size: 1rem; color: var(--text-secondary); flex-grow: 1; }
+.reward-points { font-size: 1.5rem; font-weight: bold; color: var(--purple-light); margin: 1rem 0; }
+.reward-card .btn { width: 100%; }
+
+/* --- Styles for Disabled (Unaffordable) Cards --- */
+.reward-card.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.reward-card.disabled .btn { background-color: #ccc; cursor: not-allowed; }
+
+/* --- New Styles for Expired Cards --- */
+.reward-card.expired {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background-color: var(--bg-light);
+}
+.reward-card.expired .btn { background-color: #ccc; cursor: not-allowed; }
+.reward-card.expired h3,
+.reward-card.expired p,
+.reward-card.expired .reward-points {
+  text-decoration: line-through;
+  color: #999;
+}
+
+/* --- New Styles for Validity Tags --- */
+.card-tag {
+  position: absolute;
+  top: 10px;
+  right: -30px;
+  background-color: #ccc;
+  color: white;
+  padding: 4px 30px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  transform: rotate(45deg);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+.card-tag.valid { background-color: #22c55e; } /* Green */
+.card-tag.expired { background-color: #ef4444; } /* Red */
+.card-tag.disabled { background-color: #a1a1aa; } /* Gray */
+
+/* --- Confirmation Screen Styles (No change from before) --- */
+.redeem-container { max-width: 450px; margin: 2rem auto 0 auto; background: white; border-radius: 12px; padding: 30px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }
+.redeem-summary { text-align: center; border-bottom: 1px solid var(--border-color); padding-bottom: 20px; margin-bottom: 20px; }
+.redeem-summary h3 { margin: 0; }
+.redeem-summary p { font-size: 1.1rem; color: #555; }
+.redeem-points-cost { font-size: 2rem; font-weight: bold; color: var(--purple-light); margin-top: 10px; }
+.points-calculation .balance-row { display: flex; justify-content: space-between; padding: 10px 0; }
+.points-calculation .balance-row.cost { color: #ef4444; }
+.points-calculation .balance-row.total { font-weight: bold; font-size: 1.1rem; border-top: 1px solid var(--border-color); margin-top: 10px; padding-top: 15px; }
+.confirm-btn { width: 100%; padding: 12px; font-size: 1.1rem; margin-top: 20px; }
+.back-btn { width: 100%; padding: 10px; font-size: 1rem; margin-top: 10px; background: none; border: 1px solid var(--border-color); color: var(--text-secondary); }
+.back-btn:hover { background: var(--bg-light); color: var(--text-primary); }
