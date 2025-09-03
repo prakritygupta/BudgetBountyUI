@@ -147,7 +147,7 @@ function Dashboard({ user }) {
           <div className="rewards-banner-text">
             <p>MyRewards</p>
             <h3>
-              Earn <span className="highlight">Rewards</span> with Budget Bounty
+              Earn Rewards with Budget Bounty
             </h3>
           </div>
         </div>
@@ -234,3 +234,4 @@ function Dashboard({ user }) {
 }
 
 export default Dashboard;
+
